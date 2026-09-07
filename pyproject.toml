@@ -23,7 +23,8 @@ dependencies = [
     "greenlet (>=3.5.4,<4.0.0)",
     "pgvector (>=0.5.0,<0.6.0)",
     "openai (>=2.50.0,<3.0.0)",
-    "black (>=26.5.1,<27.0.0)"
+    "black (>=26.5.1,<27.0.0)",
+    "pre-commit (>=4.6.2,<5.0.0)"
 ]
 [tool.poetry]
 package-mode = false
