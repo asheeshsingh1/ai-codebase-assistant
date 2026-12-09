@@ -11,10 +11,7 @@ from .chunk_factory import ChunkFactory
 
 
 class ChunkService:
-    """
-    Service responsible for generating semantic chunks for all files
-    in a repository.
-    """
+    """Service responsible for generating semantic chunks for repository files."""
 
     def __init__(
         self,
@@ -30,32 +27,34 @@ class ChunkService:
         self,
         repository: Repository,
     ) -> list[FileChunk]:
+        if not repository.local_path:
+            raise ValueError("Repository has no local path.")
+
         repository_files = await self.repository_file_repo.get_by_repository_id(
             repository.id,
         )
 
-        repository_root = Path(repository.local_path)
-
+        repository_root = Path(repository.local_path).resolve()
         all_chunks: list[FileChunk] = []
 
         for repository_file in repository_files:
-            absolute_path = repository_root / repository_file.relative_path
+            absolute_path = (repository_root / repository_file.relative_path).resolve()
+            if not absolute_path.is_relative_to(repository_root):
+                continue
 
-            if not absolute_path.exists():
+            if not absolute_path.exists() or not absolute_path.is_file():
                 continue
 
             try:
-                text = absolute_path.read_text(
-                    encoding="utf-8",
-                )
+                text = absolute_path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
-                text = absolute_path.read_text(
-                    encoding="utf-8",
-                    errors="ignore",
-                )
+                text = absolute_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
 
             chunker = self.chunk_factory.get_chunker(
                 repository_file.extension,
+                repository_file.language,
             )
 
             chunks = chunker.chunk(text)
@@ -64,12 +63,15 @@ class ChunkService:
                 repository_file.id,
             )
 
+            if not chunks:
+                continue
+
             db_chunks = [
                 FileChunk(
                     repository_file_id=repository_file.id,
                     chunk_index=chunk.chunk_index,
                     chunk_type=chunk.chunk_type.value,
-                    symbol_name=chunk.symbol_name,
+                    symbol_name=chunk.symbol_name[:512] if chunk.symbol_name else None,
                     content=chunk.content,
                     start_line=chunk.start_line,
                     end_line=chunk.end_line,
@@ -79,10 +81,7 @@ class ChunkService:
                 for chunk in chunks
             ]
 
-            await self.file_chunk_repo.bulk_create(
-                db_chunks,
-            )
-
+            await self.file_chunk_repo.bulk_create(db_chunks)
             all_chunks.extend(db_chunks)
 
         return all_chunks

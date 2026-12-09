@@ -89,7 +89,7 @@ class PythonChunker(BaseChunker):
             return None
 
         start = imports[0].lineno
-        end = imports[-1].end_lineno
+        end = imports[-1].end_lineno or imports[-1].lineno
 
         content = "\n".join(text.splitlines()[start - 1 : end])
 
@@ -113,10 +113,10 @@ class PythonChunker(BaseChunker):
         return self._create_chunk(
             chunk_index=chunk_index,
             chunk_type=ChunkType.FUNCTION,
-            symbol_name=node.name,
+            symbol_name=node.name[:512],
             content=content,
             start_line=node.lineno,
-            end_line=node.end_lineno,
+            end_line=node.end_lineno or node.lineno,
         )
 
     def _build_class_chunks(
@@ -144,10 +144,10 @@ class PythonChunker(BaseChunker):
                 self._create_chunk(
                     chunk_index=chunk_index,
                     chunk_type=ChunkType.CLASS,
-                    symbol_name=node.name,
+                    symbol_name=node.name[:512],
                     content=content,
                     start_line=node.lineno,
-                    end_line=node.end_lineno,
+                    end_line=node.end_lineno or node.lineno,
                 )
             ]
 
@@ -184,10 +184,10 @@ class PythonChunker(BaseChunker):
                 self._create_chunk(
                     chunk_index=chunk_index + index,
                     chunk_type=ChunkType.METHOD,
-                    symbol_name=f"{class_node.name}.{method.name}",
+                    symbol_name=f"{class_node.name}.{method.name}"[:512],
                     content=content,
                     start_line=method.lineno,
-                    end_line=method.end_lineno,
+                    end_line=method.end_lineno or method.lineno,
                 )
             )
 

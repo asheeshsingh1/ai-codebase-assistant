@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, HttpUrl
 
 class RepositoryCreate(BaseModel):
     git_url: HttpUrl
+    default_branch: str | None = None
 
 
 class RepositoryResponse(BaseModel):

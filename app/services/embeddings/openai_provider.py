@@ -1,51 +1,62 @@
-# app/services/embeddings/openai_provider.py
-from openai import AsyncOpenAI
+from __future__ import annotations
+
+from langchain_openai import OpenAIEmbeddings
 
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.embeddings.config import EmbeddingProviderConfig
+from app.services.embeddings.error_utils import classify_embedding_error
+from app.services.embeddings.exceptions import (
+    EmbeddingGenerationError,
+    EmbeddingProviderConfigurationError,
+)
 from app.services.embeddings.model_registry import OPENAI_MODELS
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):
+    """LangChain-backed OpenAI embedding provider."""
 
-    def __init__(
-        self,
-        config: EmbeddingProviderConfig,
-    ):
+    def __init__(self, config: EmbeddingProviderConfig) -> None:
         super().__init__(config)
 
-        if config.model not in OPENAI_MODELS:
-            raise ValueError(f"Unsupported OpenAI embedding model: {config.model}")
+        if not config.api_key or not config.api_key.get_secret_value().strip():
+            raise EmbeddingProviderConfigurationError("OpenAI API key is required.")
 
-        self._model = OPENAI_MODELS[config.model]
+        model_info = OPENAI_MODELS.get(config.model)
+        if not model_info:
+            raise EmbeddingProviderConfigurationError(
+                f"Unsupported OpenAI embedding model: {config.model}"
+            )
 
-        self.client = AsyncOpenAI(
-            api_key=config.api_key.get_secret_value(),
+        self._model = model_info
+        self.lc_embeddings = OpenAIEmbeddings(
+            model=self._model.name,
+            api_key=config.api_key.get_secret_value().strip(),
         )
 
     @property
-    def provider_name(self):
-        return self.config.provider
-
-    @property
-    def model_name(self):
+    def model_name(self) -> str:
         return self._model.name
 
     @property
-    def dimensions(self):
+    def dimensions(self) -> int:
         return self._model.dimensions
 
-    async def embed(
-        self,
-        texts: list[str],
-    ) -> list[list[float]]:
-
+    async def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
 
-        response = await self.client.embeddings.create(
-            model=self.model_name,
-            input=texts,
-        )
+        try:
+            vectors = await self.lc_embeddings.aembed_documents(texts)
+            if len(vectors) != len(texts):
+                raise EmbeddingGenerationError(
+                    "OpenAI returned an unexpected number of embeddings."
+                )
+            return vectors
+        except Exception as exc:
+            raise classify_embedding_error("OpenAI", exc) from exc
 
-        return [item.embedding for item in response.data]
+    async def embed_one(self, text: str) -> list[float]:
+        try:
+            return await self.lc_embeddings.aembed_query(text)
+        except Exception as exc:
+            raise classify_embedding_error("OpenAI", exc) from exc

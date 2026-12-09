@@ -1,61 +1,70 @@
-from httpx import AsyncClient
+from __future__ import annotations
+
+from langchain_openai import OpenAIEmbeddings
 
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.embeddings.config import EmbeddingProviderConfig
+from app.services.embeddings.error_utils import classify_embedding_error
+from app.services.embeddings.exceptions import (
+    EmbeddingGenerationError,
+    EmbeddingProviderConfigurationError,
+)
 from app.services.embeddings.model_registry import OPENROUTER_MODELS
 
 
 class OpenRouterEmbeddingProvider(EmbeddingProvider):
+    """LangChain-backed OpenRouter embedding provider."""
 
-    BASE_URL = "https://openrouter.ai/api/v1/embeddings"
+    BASE_URL = "https://openrouter.ai/api/v1"
 
-    def __init__(
-        self,
-        config: EmbeddingProviderConfig,
-    ) -> None:
+    def __init__(self, config: EmbeddingProviderConfig) -> None:
         super().__init__(config)
 
-        if config.model not in OPENROUTER_MODELS:
-            raise ValueError(f"Unsupported OpenRouter embedding model: {config.model}")
+        if not config.api_key or not config.api_key.get_secret_value().strip():
+            raise EmbeddingProviderConfigurationError("OpenRouter API key is required.")
 
-        self._model = OPENROUTER_MODELS[config.model]
+        model_info = OPENROUTER_MODELS.get(config.model)
+        self._model_name = config.model
+        self._dimensions = model_info.dimensions if model_info else 2048
+
+        self.lc_embeddings = OpenAIEmbeddings(
+            model=self._model_name,
+            api_key=config.api_key.get_secret_value().strip(),
+            base_url=self.BASE_URL,
+            check_embedding_ctx_length=False,
+        )
 
     @property
     def model_name(self) -> str:
-        return self._model.name
+        return self._model_name
 
     @property
     def dimensions(self) -> int:
-        return self._model.dimensions
+        return self._dimensions
 
-    async def embed(
-        self,
-        texts: list[str],
-    ) -> list[list[float]]:
-
+    async def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
 
-        async with AsyncClient() as client:
+        try:
+            vectors = await self.lc_embeddings.aembed_documents(texts)
+            if len(vectors) != len(texts):
+                raise EmbeddingGenerationError(
+                    "OpenRouter returned an unexpected number of embeddings."
+                )
+            if vectors and len(vectors[0]) != self._dimensions:
+                self._dimensions = len(vectors[0])
+            return vectors
+        except Exception as exc:
+            raise classify_embedding_error("OpenRouter", exc) from exc
 
-            response = await client.post(
-                self.BASE_URL,
-                headers={
-                    "Authorization": (
-                        f"Bearer {self.config.api_key.get_secret_value()}"
-                    ),
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.model_name,
-                    "input": texts,
-                    "encoding_format": "float",
-                },
-                timeout=60,
-            )
-
-        response.raise_for_status()
-
-        data = response.json()
-
-        return [item["embedding"] for item in data["data"]]
+    async def embed_one(self, text: str) -> list[float]:
+        try:
+            vector = await self.lc_embeddings.aembed_query(text)
+            if not vector:
+                raise EmbeddingGenerationError(
+                    "OpenRouter returned an empty embedding."
+                )
+            return vector
+        except Exception as exc:
+            raise classify_embedding_error("OpenRouter", exc) from exc

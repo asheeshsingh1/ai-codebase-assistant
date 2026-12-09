@@ -1,61 +1,32 @@
 from __future__ import annotations
 
 from app.services.chunking.base_chunker import BaseChunker
-from app.services.chunking.generic_chunker import GenericChunker
+from app.services.chunking.langchain_chunker import LangChainCodeChunker
 from app.services.chunking.python_chunker import PythonChunker
 
 
 class ChunkFactory:
-    """
-    Factory responsible for selecting the appropriate chunker
-    based on a file's extension.
-    """
+    """Factory responsible for selecting a language-appropriate chunker."""
 
     def __init__(self) -> None:
-        self._generic_chunker = GenericChunker()
         self._python_chunker = PythonChunker()
+        self._chunker_cache: dict[tuple[str | None, str | None], BaseChunker] = {}
 
     def get_chunker(
         self,
         extension: str | None,
+        language: str | None = None,
     ) -> BaseChunker:
-        """
-        Return the appropriate chunker for the given file extension.
-        """
+        ext = extension.lower() if extension else None
+        lang = language.lower() if language else None
 
-        if extension is None:
-            return self._generic_chunker
+        if ext in {".py", ".pyi"} or lang == "python":
+            return self._python_chunker
 
-        extension = extension.lower()
-
-        match extension:
-            case ".py":
-                # TODO: Replace with PythonChunker
-                return self._python_chunker
-
-            case ".md":
-                # TODO: Replace with MarkdownChunker
-                return self._generic_chunker
-
-            case ".json":
-                # TODO: Replace with JsonChunker
-                return self._generic_chunker
-
-            case ".yaml" | ".yml":
-                # TODO: Replace with YamlChunker
-                return self._generic_chunker
-
-            case ".java":
-                # TODO: Replace with JavaChunker
-                return self._generic_chunker
-
-            case ".js":
-                # TODO: Replace with JavaScriptChunker
-                return self._generic_chunker
-
-            case ".ts":
-                # TODO: Replace with TypeScriptChunker
-                return self._generic_chunker
-
-            case _:
-                return self._generic_chunker
+        key = (ext, lang)
+        if key not in self._chunker_cache:
+            self._chunker_cache[key] = LangChainCodeChunker(
+                extension=ext,
+                language_name=lang,
+            )
+        return self._chunker_cache[key]
