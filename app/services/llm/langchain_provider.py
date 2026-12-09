@@ -15,6 +15,7 @@ from app.services.llm.exceptions import (
     LLMRateLimitError,
 )
 from app.services.llm.models import ChatMessage, ChatRole, LLMProviderType
+from app.services.retry import retry_transient_async
 
 
 def classify_llm_error(provider: str, exc: Exception) -> LLMProviderError:
@@ -128,6 +129,25 @@ class LangChainLLMProvider(LLMProvider):
                     f"Unsupported LLM provider: {config.provider}"
                 )
 
+    @staticmethod
+    def _extract_response_text(response: BaseMessage) -> str:
+        text_attr = getattr(response, "text", None)
+        if isinstance(text_attr, str) and text_attr.strip():
+            return text_attr
+        content = response.content
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+            if parts:
+                return "".join(parts)
+        return str(content)
+
     async def generate(self, messages: list[ChatMessage]) -> str:
         lc_messages: list[BaseMessage] = []
         for msg in messages:
@@ -139,12 +159,11 @@ class LangChainLLMProvider(LLMProvider):
                 lc_messages.append(HumanMessage(content=msg.content))
 
         try:
-            response = await self.chat_model.ainvoke(lc_messages)
-            content = (
-                response.content
-                if isinstance(response.content, str)
-                else str(response.content)
+            response = await retry_transient_async(
+                lambda: self.chat_model.ainvoke(lc_messages),
+                label=self.provider_name.value.title(),
             )
+            content = self._extract_response_text(response)
             if not content or not content.strip():
                 raise ChatCompletionError(
                     f"{self.provider_name.value} returned an empty response."

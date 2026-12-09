@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ssl
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -23,6 +24,7 @@ from app.services.git_service import GitService
 from app.services.llm.exceptions import LLMAuthenticationError, LLMRateLimitError
 from app.services.llm.langchain_provider import classify_llm_error
 from app.services.rag.chain import CodebaseRAGChain
+from app.services.retry import retry_transient_async
 from app.services.repository.exceptions import (
     InvalidRepositoryUrlError,
     RepositoryAlreadyExistsError,
@@ -321,3 +323,42 @@ async def test_repository_file_service_blocks_path_traversal(tmp_path: Path):
     svc = RepositoryFileService(repo_repo, file_repo)
     with pytest.raises(RepositoryFileNotFoundError):
         await svc.get_file_content(file_id)
+
+
+@pytest.mark.asyncio
+async def test_retry_transient_async_recovers_from_ssl_error_and_stops_on_auth():
+    attempts = 0
+
+    async def flaky_ssl_call() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ssl.SSLError(
+                "[SSL: SSLV3_ALERT_BAD_RECORD_MAC] ssl/tls alert bad record mac"
+            )
+        return "ok"
+
+    result = await retry_transient_async(
+        flaky_ssl_call,
+        attempts=3,
+        base_delay=0.01,
+        label="Gemini",
+    )
+    assert result == "ok"
+    assert attempts == 2
+
+    auth_attempts = 0
+
+    async def auth_fail() -> str:
+        nonlocal auth_attempts
+        auth_attempts += 1
+        raise RuntimeError("401 Unauthorized: API key not valid")
+
+    with pytest.raises(RuntimeError):
+        await retry_transient_async(
+            auth_fail,
+            attempts=3,
+            base_delay=0.01,
+            label="Gemini",
+        )
+    assert auth_attempts == 1

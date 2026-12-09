@@ -10,6 +10,7 @@ from app.services.embeddings.exceptions import (
     EmbeddingProviderConfigurationError,
 )
 from app.services.embeddings.model_registry import GEMINI_MODELS
+from app.services.retry import retry_transient_async
 
 
 class GeminiEmbeddingProvider(EmbeddingProvider):
@@ -43,9 +44,12 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             return []
 
         try:
-            vectors = await self.lc_embeddings.aembed_documents(
-                texts,
-                output_dimensionality=self._dimensions,
+            vectors = await retry_transient_async(
+                lambda: self.lc_embeddings.aembed_documents(
+                    texts,
+                    output_dimensionality=self._dimensions,
+                ),
+                label="Gemini embeddings",
             )
             if len(vectors) != len(texts):
                 raise EmbeddingGenerationError(
@@ -57,9 +61,12 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
 
     async def embed_one(self, text: str) -> list[float]:
         try:
-            vector = await self.lc_embeddings.aembed_query(
-                text,
-                output_dimensionality=self._dimensions,
+            vector = await retry_transient_async(
+                lambda: self.lc_embeddings.aembed_query(
+                    text,
+                    output_dimensionality=self._dimensions,
+                ),
+                label="Gemini embeddings",
             )
             if not vector:
                 raise EmbeddingGenerationError("Gemini returned an empty embedding.")

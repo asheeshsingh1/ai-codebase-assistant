@@ -10,6 +10,7 @@ from app.services.embeddings.exceptions import (
     EmbeddingProviderConfigurationError,
 )
 from app.services.embeddings.model_registry import OPENAI_MODELS
+from app.services.retry import retry_transient_async
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):
@@ -46,7 +47,10 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             return []
 
         try:
-            vectors = await self.lc_embeddings.aembed_documents(texts)
+            vectors = await retry_transient_async(
+                lambda: self.lc_embeddings.aembed_documents(texts),
+                label="OpenAI embeddings",
+            )
             if len(vectors) != len(texts):
                 raise EmbeddingGenerationError(
                     "OpenAI returned an unexpected number of embeddings."
@@ -57,6 +61,9 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
 
     async def embed_one(self, text: str) -> list[float]:
         try:
-            return await self.lc_embeddings.aembed_query(text)
+            return await retry_transient_async(
+                lambda: self.lc_embeddings.aembed_query(text),
+                label="OpenAI embeddings",
+            )
         except Exception as exc:
             raise classify_embedding_error("OpenAI", exc) from exc

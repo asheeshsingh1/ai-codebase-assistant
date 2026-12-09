@@ -14,6 +14,7 @@ from app.services.llm.langchain_provider import classify_llm_error
 from app.services.llm.llm_service import LLMService
 from app.services.llm.models import ChatMessage, ChatRole
 from app.services.rag.retriever import PgVectorCodeRetriever
+from app.services.retry import retry_transient_async
 from app.services.search.retrieval_service import RetrievalService
 
 
@@ -171,11 +172,15 @@ Question
                 | StrOutputParser()
             )
             try:
-                answer = await chain.ainvoke(
-                    {
-                        "question": question,
-                        "chat_history": lc_history,
-                    }
+                provider_name = self.llm_service.provider.provider_name.value.title()
+                answer = await retry_transient_async(
+                    lambda: chain.ainvoke(
+                        {
+                            "question": question,
+                            "chat_history": lc_history,
+                        }
+                    ),
+                    label=provider_name,
                 )
             except Exception as exc:
                 provider_name = self.llm_service.provider.provider_name.value.title()
