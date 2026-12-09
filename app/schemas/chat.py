@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -21,6 +23,7 @@ class CitationResponse(BaseModel):
     Citation returned with a chat response.
     """
 
+    repository_file_id: UUID
     file_path: str
     start_line: int
     end_line: int

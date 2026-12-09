@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from app.db.models.repository import RepositoryStatus
+from app.schemas.chat import CitationResponse
 from app.services.chat.chat_service import ChatService
 from app.services.chat.exceptions import ChatError, RepositoryNotIndexedError
 from app.services.chunking.chunk_factory import ChunkFactory
@@ -205,6 +206,15 @@ async def test_langchain_rag_chain_returns_empty_message_and_dedupes_citations()
     assert res.answer == "Look at cmd/main.go."
     assert len(res.citations) == 1
     assert res.citations[0].file_path == "cmd/main.go"
+    assert res.citations[0].repository_file_id == file_id
+
+    serialized = CitationResponse(
+        repository_file_id=res.citations[0].repository_file_id,
+        file_path=res.citations[0].file_path,
+        start_line=res.citations[0].start_line,
+        end_line=res.citations[0].end_line,
+    )
+    assert serialized.repository_file_id == file_id
 
 
 @pytest.mark.asyncio

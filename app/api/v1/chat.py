@@ -54,6 +54,7 @@ async def chat(
             answer=result.answer,
             citations=[
                 CitationResponse(
+                    repository_file_id=citation.repository_file_id,
                     file_path=citation.file_path,
                     start_line=citation.start_line,
                     end_line=citation.end_line,
